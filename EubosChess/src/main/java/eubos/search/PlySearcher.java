@@ -708,6 +708,8 @@ public class PlySearcher {
 		if (depth <= Transposition.getDepthSearchedInPly(trans)) {
 			int type = Transposition.getType(trans);
 			boolean check_for_refutation = false;
+			int prev_alpha = s.alpha;
+			int prev_beta = s.beta;
 			
 			// If the hash move is drawing due to the position in the search tree, score accordingly, but still check
 			// if it is good enough for a refutation.
@@ -757,6 +759,8 @@ public class PlySearcher {
 					    if (SearchDebugAgent.DEBUG_ENABLED) sda.printHashCutOffWithScore(s.hashScore);
 					} else {
 						s.isHashScoreValid = true;
+						s.alpha = prev_alpha;
+						s.beta = prev_beta;
 					}
 				} else {
 					s.isHashScoreValid = true;
