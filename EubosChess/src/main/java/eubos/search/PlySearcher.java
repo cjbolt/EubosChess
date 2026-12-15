@@ -593,8 +593,10 @@ public class PlySearcher {
 			
 			if (EubosEngineMain.ENABLE_TT_CUT_OFFS_IN_EXTENDED_SEARCH) {
 				int type = Transposition.getType(trans);
-				if (hasSearchedPv && type == (s.hashScore >= beta ? Score.lowerBound : Score.upperBound)) {
-					return s.hashScore;
+				if (hasSearchedPv &&
+				        ((type == Score.lowerBound && s.hashScore >= beta) ||
+				         (type == Score.upperBound && s.hashScore <= alpha))) {
+				    return s.hashScore;
 				}
 				if (!s.inCheck) {
 					s.bestScore = Transposition.getStaticEval(trans);
