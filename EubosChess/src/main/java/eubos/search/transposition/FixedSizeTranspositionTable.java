@@ -94,10 +94,6 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 	}
 	
 	public synchronized void putTransposition(long hashCode, long trans) {
-		putTransposition(hashCode, trans, 0);
-	}
-	
-	public synchronized void putTransposition(long hashCode, long trans, int moveNumber) {
 		if (EubosEngineMain.ENABLE_TRANSPOSITION_TABLE) {
 			if (hashCode == 0) return; // can't do anything with 0l
 			int index = (int) (EubosEngineMain.ENABLE_TT_DIMENSIONED_TO_POWER_OF_TWO ? 
@@ -130,7 +126,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 				int age_ind = 0;
 				int depth_ind = 0;
 				int trans_depth = Transposition.getDepthSearchedInPly(trans);
-				int oldest_adjusted_age = convertMoveNumberAndDepthToTransAge(moveNumber, trans_depth);
+				int oldest_adjusted_age = convertMoveNumberAndDepthToTransAge(Transposition.getAge(trans), trans_depth);
 				for (int i=index; (i < index+RANGE_TO_SEARCH) && (i < maxTableSize); i++) {
 					int index_age = Transposition.getAge(transposition_table[i]);
 					int index_depth = Transposition.getDepthSearchedInPly(transposition_table[i]);
@@ -171,7 +167,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 				old = Transposition.setStaticEval(old, static_eval);
 				assert trans == old;
 			}
-			putTransposition(hash, trans, move_number);
+			putTransposition(hash, trans);
 		}
 		return trans;
 	}
