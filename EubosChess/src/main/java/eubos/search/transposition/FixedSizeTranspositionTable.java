@@ -14,7 +14,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 	public static final long BYTES_PER_TRANSPOSITION =
 			BYTES_TRANSPOSTION_ELEMENT + BYTES_HASHMAP_ZOBRIST_KEY;
 	
-	public static final long BYTES_PER_MEGABYTE = 1_048_576;
+	public static final long BYTES_PER_MEGABYTE = 1_048_576L;
 	public static final long MBYTES_DEFAULT_HASH_SIZE = 256L;
 	
 	static final int RANGE_TO_SEARCH = 10;
@@ -93,6 +93,30 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 		return 0L;
 	}
 	
+	private static int AGE_GUARD_MASK = 0x3f; 
+	
+	private static int getAgeDifference(int currentAge, int entryAge) {
+	    return (currentAge - entryAge) & AGE_GUARD_MASK;
+	}
+
+	static boolean isOlder(int currentAge, int entryAge) {
+	    int difference = getAgeDifference(currentAge, entryAge);
+	    return difference > 32;
+	}
+
+	static boolean isNewer(int currentAge, int entryAge) {
+	    int difference = getAgeDifference(currentAge, entryAge);
+	    return difference > 0 && difference < 32;
+	}
+	
+	private int createAgeFromMoveNumber(int moveNumber) {
+		return moveNumber/4;
+	}
+	
+	private int getAdjustedAge(int age, int depth) {
+	    return (age - (depth / 8)) & 0x3f; // 8, because age is quantized by 4 moves, 2 plies per move.
+	}
+	
 	public synchronized void putTransposition(long hashCode, long trans) {
 		if (EubosEngineMain.ENABLE_TRANSPOSITION_TABLE) {
 			if (hashCode == 0) return; // can't do anything with 0l
@@ -120,36 +144,29 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 					}
 				}
 				
-				// failing that, overwrite based on adjusted age or depth
+				// failing that, overwrite based on adjusted age
 				boolean age_replacementFound = false;
-				boolean depth_replacementFound = false;
 				int age_ind = 0;
-				int depth_ind = 0;
 				int trans_depth = Transposition.getDepthSearchedInPly(trans);
-				int oldest_adjusted_age = convertMoveNumberAndDepthToTransAge(Transposition.getAge(trans), trans_depth);
+				int trans_age = Transposition.getAge(trans);
+				int oldest_adjusted_age = getAdjustedAge(trans_age, trans_depth);
 				for (int i=index; (i < index+RANGE_TO_SEARCH) && (i < maxTableSize); i++) {
-					int index_age = Transposition.getAge(transposition_table[i]);
-					int index_depth = Transposition.getDepthSearchedInPly(transposition_table[i]);
-					int adjusted_age = index_age + index_depth/8;
-					if (adjusted_age < oldest_adjusted_age) {
-						oldest_adjusted_age = adjusted_age;
+					int replace_window_age = Transposition.getAge(transposition_table[i]);
+					int replace_window_depth = Transposition.getDepthSearchedInPly(transposition_table[i]);
+					int replace_window_adjusted_age = getAdjustedAge(replace_window_age, replace_window_depth);
+
+					if (isOlder(replace_window_adjusted_age, oldest_adjusted_age)) {
+						// If this look likes the best candidate for replacement, store its index, as the older the adjusted age value, the less relevant the entry is thought to be.
+						// the adjusted age is because we want old entries with a high depth to be considered relevant at the terminal position of the search - they might not be that "old"
+						oldest_adjusted_age = replace_window_adjusted_age;
 						age_ind = i;
 						age_replacementFound = true;
-					}
-					if (index_depth < trans_depth) {
-						trans_depth = index_depth;
-						depth_replacementFound = true;
-						depth_ind = i;
 					}
 				}
 				if (age_replacementFound) {
 					if (EubosEngineMain.ENABLE_TT_DIAGNOSTIC_LOGGING) { numOverwritten++; }
 					hashes[age_ind] = hashCode;
 					transposition_table[age_ind] = trans;
-				} else if (depth_replacementFound) {
-					if (EubosEngineMain.ENABLE_TT_DIAGNOSTIC_LOGGING) { numOverwritten++; }
-					hashes[depth_ind] = hashCode;
-					transposition_table[depth_ind] = trans;
 				}
 			}
 		}
@@ -189,21 +206,16 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 	public synchronized void resetDiagnostics() {
 		numOverwritten = numHits = numMisses = 0;
 	}
-	
-	private int convertMoveNumberAndDepthToTransAge(int moveNumber, int depthInPly) {
-		return (moveNumber - (depthInPly/2)) >> 2;
-	}
-	
+
 	private synchronized void pruneTable(EubosEngineMain eubos, int moveNumber) {
 		if (EubosEngineMain.ENABLE_TRANSPOSITION_TABLE) {
 			int start = getHashUtilisation();
 			long numEntries = tableSize;
+			int age_datum = createAgeFromMoveNumber(moveNumber+2); // n.b. margin to save too aggressive pruning
 			for (int i=0; i < maxTableSize; i++) {
 				if (hashes[i] == 0L || transposition_table[i] == 0L) continue;
-				int currentDepth = Transposition.getDepthSearchedInPly(transposition_table[i]);
-				int currentAge = Transposition.getAge(transposition_table[i]);
-				int transAge = convertMoveNumberAndDepthToTransAge(moveNumber, currentDepth);
-				if (currentAge < transAge) {
+				int transAge = getAdjustedAge(Transposition.getAge(transposition_table[i]), Transposition.getDepthSearchedInPly(transposition_table[i]));
+				if (isOlder(transAge, age_datum)) {
 					transposition_table[i] = 0L;
 					hashes[i] = 0L;
 					tableSize--;
