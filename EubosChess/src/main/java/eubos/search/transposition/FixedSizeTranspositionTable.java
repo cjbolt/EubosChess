@@ -14,7 +14,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 	public static final long BYTES_PER_TRANSPOSITION =
 			BYTES_TRANSPOSTION_ELEMENT + BYTES_HASHMAP_ZOBRIST_KEY;
 	
-	public static final long BYTES_PER_MEGABYTE = 1_024_000L;
+	public static final long BYTES_PER_MEGABYTE = 1_048_576;
 	public static final long MBYTES_DEFAULT_HASH_SIZE = 256L;
 	
 	static final int RANGE_TO_SEARCH = 10;
@@ -220,6 +220,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 			hashes[i] = 0L;
 			//transposition_table[i] = 0L;
 		}
+		tableSize = 0;
 	}
 	
 	public void clearUp(EubosEngineMain eubos, int moveNumber) {
