@@ -89,6 +89,7 @@ class FixedSizeTranspositionTableTest {
 		byte deep_depth = 10;
 		int old_age = 2;
 		byte shallow_depth = 2;
+		int test_now = 11*4;
 
 		short score = 0;
 		byte bound = 0;
@@ -96,41 +97,41 @@ class FixedSizeTranspositionTableTest {
 
 		// Fill table
 		byte i = 0;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
-		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age));
+		SUT.putTransposition(createCollidingHashCode(i), Transposition.valueOf(shallow_depth, score, bound, move, young_age), test_now);
 		i += 1;
 		score += 1;
 		long trans_to_replace = Transposition.valueOf(shallow_depth, score, bound, move, old_age);
-		SUT.putTransposition(createCollidingHashCode(i), trans_to_replace);
+		SUT.putTransposition(createCollidingHashCode(i), trans_to_replace, test_now);
 
 		// Push in new entry, this will lead to a replacement
 		i += 1;
 		score += 1;
 		long replace_with = Transposition.valueOf(deep_depth, score, bound, move, young_age);
-		SUT.putTransposition(createCollidingHashCode(i), replace_with);
+		SUT.putTransposition(createCollidingHashCode(i), replace_with, test_now);
 
 		// Read back and check expected entry was replaced
 		assertEquals(0x0, SUT.getTransposition(createCollidingHashCode(9)));

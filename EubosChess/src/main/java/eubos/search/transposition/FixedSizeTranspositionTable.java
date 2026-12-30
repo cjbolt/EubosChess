@@ -93,6 +93,8 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 		return 0L;
 	}
 	
+	private volatile int currentAge = 0;
+	
 	private static int AGE_GUARD_MASK = 0x3f; 
 	
 	private static int getAgeDifference(int currentAge, int entryAge) {
@@ -109,12 +111,27 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 	    return difference > 0 && difference < 32;
 	}
 	
+	private static int getAgeDelta(int now, int entryData) {
+		int d = getAgeDifference(now, entryData);
+		return (d > 32) ? 0 : d;
+	}
+	
+	private static final int AGE_PENALTY_PER_UNIT = 4;
+	
+	private static int relevance(long trans, int now) {
+		return Transposition.getDepthSearchedInPly(trans) - AGE_PENALTY_PER_UNIT * getAgeDelta(now, Transposition.getAge(trans));
+	}
+	
 	private int createAgeFromMoveNumber(int moveNumber) {
 		return moveNumber/4;
 	}
 	
 	private int getAdjustedAge(int age, int depth) {
-	    return (age - (depth / 8)) & 0x3f; // 8, because age is quantized by 4 moves, 2 plies per move.
+	    return (age + (depth / 8)) & 0x3f; // 8, because age is quantized by 4 moves, 2 plies per move.
+	}
+	void putTransposition(long hashCode, long trans, int move_number) {
+		currentAge = move_number >> 2;
+		putTransposition(hashCode, trans);
 	}
 	
 	public synchronized void putTransposition(long hashCode, long trans) {
@@ -123,51 +140,47 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 			int index = (int) (EubosEngineMain.ENABLE_TT_DIMENSIONED_TO_POWER_OF_TWO ? 
 					hashCode & mask : Long.remainderUnsigned(hashCode, maxTableSize));
 			if (EubosEngineMain.ENABLE_ASSERTS) assert (trans != 0L);
+			
 			if (USE_ALWAYS_REPLACE) {
 				hashes[index] = hashCode;
 				transposition_table[index] = trans;
 				if (EubosEngineMain.ENABLE_TT_DIAGNOSTIC_LOGGING) { numOverwritten++; }
-			} else {
-				for (int i=index; (i < index+RANGE_TO_SEARCH) && (i < maxTableSize); i++) {
-					// If exact hash match, overwrite entry in table
-					if (hashes[i] == hashCode) {
-						if (EubosEngineMain.ENABLE_ASSERTS) assert (transposition_table[i] != 0L);
-						transposition_table[i] = trans;
-						return;
-					}
-					// Try to find a free slot near the hash index
-					else if (hashes[i] == 0L) {
-						tableSize++;
-						hashes[i] = hashCode;
-						transposition_table[i] = trans;
-						return;
-					}
+				return;
+			}
+			
+			int now = currentAge;
+			int end = (int)Math.min((long)index+RANGE_TO_SEARCH, maxTableSize);
+			int victim = -1;
+			int firstEmpty = -1;
+			int worst = Integer.MAX_VALUE;
+			
+			for (int i=index; i < end; i++) {
+				long h = hashes[i];
+				// If exact hash match, overwrite entry in table
+				if (h == hashCode) {
+					if (EubosEngineMain.ENABLE_ASSERTS) assert (transposition_table[i] != 0L);
+					transposition_table[i] = trans;
+					return;
 				}
-				
-				// failing that, overwrite based on adjusted age
-				boolean age_replacementFound = false;
-				int age_ind = 0;
-				int trans_depth = Transposition.getDepthSearchedInPly(trans);
-				int trans_age = Transposition.getAge(trans);
-				int oldest_adjusted_age = getAdjustedAge(trans_age, trans_depth);
-				for (int i=index; (i < index+RANGE_TO_SEARCH) && (i < maxTableSize); i++) {
-					int replace_window_age = Transposition.getAge(transposition_table[i]);
-					int replace_window_depth = Transposition.getDepthSearchedInPly(transposition_table[i]);
-					int replace_window_adjusted_age = getAdjustedAge(replace_window_age, replace_window_depth);
-
-					if (isOlder(replace_window_adjusted_age, oldest_adjusted_age)) {
-						// If this look likes the best candidate for replacement, store its index, as the older the adjusted age value, the less relevant the entry is thought to be.
-						// the adjusted age is because we want old entries with a high depth to be considered relevant at the terminal position of the search - they might not be that "old"
-						oldest_adjusted_age = replace_window_adjusted_age;
-						age_ind = i;
-						age_replacementFound = true;
-					}
-				}
-				if (age_replacementFound) {
-					if (EubosEngineMain.ENABLE_TT_DIAGNOSTIC_LOGGING) { numOverwritten++; }
-					hashes[age_ind] = hashCode;
-					transposition_table[age_ind] = trans;
-				}
+				// Try to find a free slot near the hash index
+			    if (h == 0L) {
+			    	if (firstEmpty < 0) firstEmpty = i;
+			    	continue;
+			    }
+			    int rel = relevance(transposition_table[i], now);
+			    if (rel < worst) {
+			    	worst = rel;
+			    	victim = i;
+			    }
+			}
+			if (firstEmpty >= 0) {
+				tableSize++;
+				hashes[firstEmpty] = hashCode;
+				transposition_table[firstEmpty] = trans;
+			} else if (victim >= 0) {
+				if (EubosEngineMain.ENABLE_TT_DIAGNOSTIC_LOGGING) { numOverwritten++; }
+				hashes[victim] = hashCode;
+				transposition_table[victim] = trans;
 			}
 		}
 	}
@@ -178,6 +191,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 		}
 		int currentDepth = Transposition.getDepthSearchedInPly(trans);
 		if (trans == 0L || currentDepth <= new_Depth) {
+			currentAge = move_number >> 2;
 			trans = Transposition.valueOf(new_Depth, new_score, new_bound, new_bestMove, move_number >> 2, static_eval);
 			if (EubosEngineMain.ENABLE_ASSERTS) {
 				long old = Transposition.valueOf(new_Depth, new_score, new_bound, new_bestMove, move_number >> 2);
@@ -211,7 +225,7 @@ public class FixedSizeTranspositionTable implements ITranspositionAccessor {
 		if (EubosEngineMain.ENABLE_TRANSPOSITION_TABLE) {
 			int start = getHashUtilisation();
 			long numEntries = tableSize;
-			int age_datum = createAgeFromMoveNumber(moveNumber+2); // n.b. margin to save too aggressive pruning
+			int age_datum = createAgeFromMoveNumber(moveNumber-2); // n.b. margin to save too aggressive pruning
 			for (int i=0; i < maxTableSize; i++) {
 				if (hashes[i] == 0L || transposition_table[i] == 0L) continue;
 				int transAge = getAdjustedAge(Transposition.getAge(transposition_table[i]), Transposition.getDepthSearchedInPly(transposition_table[i]));
