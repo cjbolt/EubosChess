@@ -22,8 +22,8 @@ public class PlySearcher {
 	
 	public static final int FUTILITY_THRESHOLD = 200;
 	
-	int numAlphaFails = 0;
-	int numBetaFails = 0;
+	private int numAlphaFails = 0;
+	private int numBetaFails = 0;
 	
 	class SearchState {
 		int bestScore;
@@ -52,12 +52,6 @@ public class PlySearcher {
 			prevBestMove = Move.clearBest(pc.getBestMove((byte)ply));
 		}
 		
-//		void reinitialise(int alpha, int beta) {
-//			bestScore = Score.PROVISIONAL_ALPHA;
-//			this.alpha = alpha;
-//			adaptiveBeta = this.beta = beta;
-//			moveNumber = 0;
-//		}
 		
 		void update() {
 			inCheck = pos.isKingInCheck();
@@ -83,13 +77,13 @@ public class PlySearcher {
 	private byte currPly = 0;
 	private byte originalSearchDepthRequiredInPly = 0;
 	private byte extendedSearchDeepestPly = 0;
-	public long rootTransposition = 0L;
+	public volatile long rootTransposition = 0L;
 	
 	private MoveList ml;
 	
 	private boolean hasSearchedPv = false;
 	private boolean lastAspirationFailed = false;
-	public boolean certain = false;
+	public volatile boolean certain = false;
 	
 	public PlySearcher(
 			ITranspositionAccessor hashMap,
@@ -148,11 +142,11 @@ public class PlySearcher {
 	private boolean isTerminated() { return terminate; }	
 	
 	private int getCoefficientAlpha(int lastScore, int windowSize) {
-		return Math.max(Score.PROVISIONAL_ALPHA, Math.min(Score.PROVISIONAL_BETA-1, lastScore - (windowSize*numAlphaFails)));
+		return Math.max(Score.PROVISIONAL_ALPHA, Math.min(Score.PROVISIONAL_BETA-1, lastScore - (windowSize*Math.max(1, numAlphaFails))));
 	}
 	
 	private int getCoefficientBeta(int lastScore, int windowSize) {
-		return Math.min(Score.PROVISIONAL_BETA, Math.max(Score.PROVISIONAL_ALPHA+1, lastScore + (windowSize*numBetaFails)));
+		return Math.min(Score.PROVISIONAL_BETA, Math.max(Score.PROVISIONAL_ALPHA+1, lastScore + (windowSize*Math.max(1, numBetaFails))));
 	}
 	
 	private void log(String debug) {
@@ -167,6 +161,8 @@ public class PlySearcher {
 		extendedSearchDeepestPly = 0;
 		int score = lastScore;
 		lastAspirationFailed = false;
+		numAlphaFails = 0;
+		numBetaFails = 0;
 		SearchState s = state[0];
 		s.update();
 		boolean doAspiratedSearch = !pe.goForMate() && originalSearchDepthRequiredInPly >= 5;
@@ -224,7 +220,7 @@ public class PlySearcher {
 					}
 					if (betaFail) {
 						numBetaFails++;
-						reportPvFail((short)beta, alphaFail);
+						reportPvFail((short)beta, false);
 					}
 					if (sr != null)
 						sr.resetAfterWindowingFail();
@@ -284,7 +280,7 @@ public class PlySearcher {
 		int positionScore = s.bestScore;
 		int quietMoveNumber = 0;
 		if (trans != 0L) {
-			s.prevBestMove = Move.valueOfFromTransposition(trans, pos.getTheBoard());;
+			s.prevBestMove = Move.valueOfFromTransposition(trans, pos.getTheBoard());
 		}
 		MoveListIterator move_iter = ml.initialiseAtPly(s.prevBestMove, killers.getMoves(0), s.inCheck, false, 0);
 		while ((currMove = move_iter.nextInt()) != Move.NULL_MOVE && !isTerminated()) {
@@ -309,7 +305,7 @@ public class PlySearcher {
 			
 			if (EubosEngineMain.ENABLE_UCI_INFO_SENDING) pc.clearContinuationBeyondPly(currPly);
 			
-			positionScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, false, s.alpha, s.adaptiveBeta, true);
+			positionScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, s.alpha, s.adaptiveBeta, true);
 			
 			if (EubosEngineMain.ENABLE_UCI_INFO_SENDING) sm.incrementNodesSearched();
 			
@@ -331,7 +327,7 @@ public class PlySearcher {
 					s.bestScore = positionScore;
 				} else {
 					if (SearchDebugAgent.DEBUG_ENABLED) sda.printResearchingPly();
-					s.bestScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, false, positionScore, s.beta, false);
+					s.bestScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, positionScore, s.beta, false);
 				}
 				
 				if (SearchDebugAgent.DEBUG_ENABLED) sda.printUndoMove(currMove, positionScore);
@@ -373,11 +369,11 @@ public class PlySearcher {
 	}
 	
 	int negaScout(int depth, int alpha, int beta)  {
-		return negaScout(depth, true, alpha, beta, true);
+		return negaScout(depth, true, alpha, beta);
 	}
 	
 	@SuppressWarnings("unused")
-	int negaScout(int depth, boolean nullCheckEnabled, int alpha, int beta, boolean lmrApplied)  {
+	int negaScout(int depth, boolean nullCheckEnabled, int alpha, int beta)  {
 		
 		// Check for absolute draws
 		if (pos.isThreefoldRepetitionPossible()) {
@@ -393,7 +389,7 @@ public class PlySearcher {
 		// Mate distance pruning
 		int mating_value = Score.PROVISIONAL_BETA - currPly;
 		if (mating_value < s.beta) {
-			s.beta = mating_value;
+			s.adaptiveBeta = s.beta = mating_value;
 		    if (s.alpha >= mating_value) return mating_value;
 		}
 		mating_value = Score.PROVISIONAL_ALPHA + currPly;
@@ -456,7 +452,8 @@ public class PlySearcher {
 				if (isTerminated()) { return 0; }
 				
 				if (s.bestScore >= s.beta) {
-					return s.bestScore;
+					// Don't propagate unverified mate scores from a null move search
+					return Score.isMate((short) s.bestScore) ? s.beta : s.bestScore;
 				} else {
 					s.bestScore = Score.PROVISIONAL_ALPHA;
 				}
@@ -476,7 +473,7 @@ public class PlySearcher {
 		while ((currMove = move_iter.nextInt()) != Move.NULL_MOVE && !isTerminated()) {
 			
 			if (EubosEngineMain.ENABLE_FUTILITY_PRUNING) {
-				if (quietMoveNumber >= 1) {
+				if (quietMoveNumber >= 1 && !s.inCheck) {
 					if (neitherAlphaBetaIsMate() && !pe.goForMate() && depth <= 2) {
 						if (!s.isStaticValid) {
 							setStaticEvaluation(trans);
@@ -517,7 +514,7 @@ public class PlySearcher {
 			if (SearchDebugAgent.DEBUG_ENABLED) sda.printNormalSearch(s.alpha, s.beta);
 			if (EubosEngineMain.ENABLE_UCI_INFO_SENDING) pc.clearContinuationBeyondPly(currPly);
 			
-			positionScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, lmrApplied, s.alpha, s.adaptiveBeta, true);
+			positionScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, s.alpha, s.adaptiveBeta, true);
 			
 			if (EubosEngineMain.ENABLE_UCI_INFO_SENDING) sm.incrementNodesSearched();
 			
@@ -532,7 +529,7 @@ public class PlySearcher {
 					s.bestScore = positionScore;
 				} else {
 					if (SearchDebugAgent.DEBUG_ENABLED) sda.printResearchingPly();
-					s.bestScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, lmrApplied, positionScore, s.beta, false);
+					s.bestScore = doLmrSubTreeSearch(depth, currMove, quietMoveNumber, positionScore, s.beta, false);
 				}
 				if (s.bestScore > s.alpha) {
 					s.alpha = s.bestScore;
@@ -741,10 +738,16 @@ public class PlySearcher {
 				if (s.alpha >= s.beta) {
 					// But check if the hash move is a move that leads to draw by repetition?
 					s.prevBestMove = Move.valueOfFromTransposition(trans, pos.getTheBoard());
-					pm.performMove(s.prevBestMove); // If it is, can't cause a cut-off based on hash score.
-					boolean draws = pos.isThreefoldRepetitionPossible();
-					pm.unperformMove();
-					if (!draws) {
+					// If it is, can't cause a cut-off based on hash score.
+					// performMove returns false (and leaves the position untouched) if the hash move is illegal,
+					// e.g. due to a hash collision, in which case it must not be unperformed or trusted.
+					boolean legal = pm.performMove(s.prevBestMove);
+					boolean draws = false;
+					if (legal) {
+						draws = pos.isThreefoldRepetitionPossible();
+						pm.unperformMove();
+					}
+					if (legal && !draws) {
 			        	if (EubosEngineMain.ENABLE_LOGGING) {
 			        		if (currPly == 0)
 			        			log(String.format("Trans cut-off as alpha=%d >= beta=%d",
@@ -830,14 +833,14 @@ public class PlySearcher {
 		SearchState prev_s = state[currPly-1];
 		SearchState s = state[currPly];
 		s.inCheck = prev_s.inCheck;
-		plyScore = -negaScout(depth-1-R, false, -prev_s.beta, -prev_s.beta+1, false);
+		plyScore = -negaScout(depth-1-R, false, -prev_s.beta, -prev_s.beta+1);
 		
 		pm.unperformNullMove();
 		currPly--;
 		return plyScore;
 	}
 	
-	private int doLmrSubTreeSearch(int depth, int currMove, int moveNumber, boolean lmrApplied, int alpha, int beta, boolean scout) {
+	private int doLmrSubTreeSearch(int depth, int currMove, int moveNumber, int alpha, int beta, boolean scout) {
 		int positionScore = 0;
 		boolean passedLmr = false;
 		if (SearchDebugAgent.DEBUG_ENABLED) sda.printLmrEntry(depth, currMove, scout);
@@ -849,6 +852,7 @@ public class PlySearcher {
 		}
 		if (EubosEngineMain.ENABLE_LATE_MOVE_REDUCTION &&
 			!eubos.generate_training_data &&
+			scout && /* Never reduce the verification re-search */
 			moveNumber > 1 && /* Full search for at least one quiet move */
 			!pe.goForMate() && /* Ignore reductions in a mate search */
 			depth > 2 &&
@@ -868,7 +872,7 @@ public class PlySearcher {
 		}
 		if (!passedLmr) {
 			// Re-search if the reduced search increased alpha 
-			positionScore = -negaScout(depth-1, true, -beta, -alpha, false);
+			positionScore = -negaScout(depth-1, true, -beta, -alpha);
 		}
     	currPly--;
     	if (SearchDebugAgent.DEBUG_ENABLED) sda.prevPly();
