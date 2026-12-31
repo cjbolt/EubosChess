@@ -1,5 +1,6 @@
 package eubos.search;
 
+import eubos.board.Board;
 import eubos.board.Piece;
 import eubos.evaluation.IEvaluate;
 import eubos.main.EubosEngineMain;
@@ -427,9 +428,10 @@ public class PlySearcher {
 			}
 		}
 		
-		if (!s.inCheck && !pe.goForMate()) {
+		if (!s.inCheck && (!pe.goForMate() || isNullMoveSafeInMateSearch())) {
 			// Reverse futility pruning
-			if (EubosEngineMain.ENABLE_REVERSE_FUTILITY_PRUNING && 
+			if (EubosEngineMain.ENABLE_REVERSE_FUTILITY_PRUNING &&
+				!pe.goForMate() &&
 				depth < 8 &&
 				hasSearchedPv) {
 				if (!s.isStaticValid) {
@@ -903,6 +905,17 @@ public class PlySearcher {
 		}
 	}
 	
+	/* In a mate search, null move pruning is only used by the mating side against a bare king with no
+	 * pawns on the board (e.g. KQ v K). The mating side never benefits from zugzwang, so "even passing
+	 * still mates" is a safe cutoff, and it makes proving the mate much cheaper. */
+	private boolean isNullMoveSafeInMateSearch() {
+		if (!EubosEngineMain.ENABLE_NULL_MOVE_IN_MATE_SEARCH) return false;
+		Board bd = pos.getTheBoard();
+		if (bd.getPawns() != 0L) return false;
+		long defenders = pos.onMoveIsWhite() ? bd.getBlackPieces() : bd.getWhitePieces();
+		return Long.bitCount(defenders) == 1;
+	}
+
 	private boolean neitherAlphaBetaIsMate() {
 		return !Score.isMate((short)state[currPly].alpha) && !Score.isMate((short)state[currPly].beta);
 	}

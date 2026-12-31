@@ -6,7 +6,6 @@ import java.io.PipedWriter;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Scanner;
-import java.util.stream.Stream;
 
 import eubos.search.Score;
 
@@ -110,39 +109,40 @@ public abstract class AbstractEubosIntegration {
 	}
 	
 	int lastScore = 0;
+	// Most recent "info ... score ..." line seen from the engine, used to check the final reported score
+	private String lastScoreLine = null;
+	
+	private static final int MONITOR_TIMEOUT_MS = 60000;
 	
 	protected String removeTimeFieldsFromUciInfoMessage(String info) {
 		String [] array = info.split(" ");
-		String output = "";
+		StringBuilder output = new StringBuilder();
 		boolean delete_next_token = false;
 		boolean parse_next_token = false;
 		for (String token : array) {
 			if (delete_next_token) {
+				// Validate the value is numeric, then skip it
 				Integer.parseInt(token);
-				// skip this token
 				delete_next_token = false;
-			} else if (parse_next_token)
+				continue;
+			}
+			if (parse_next_token) {
 				lastScore = Integer.parseInt(token);
 				parse_next_token = false;
-			{
-				// reconstruct
-				output = String.join(" ", output, token);
 			}
+			output.append(' ').append(token);
 			if (token.equals("nps") || token.equals("time")) {
 				delete_next_token = true;
 			} else if (token.equals("cp")) {
 				parse_next_token = true;
 			}
 		}
-		output = output.trim();
-		//EubosEngineMain.logger.info(String.format("parsed UCI Info was '%s'", output));
-		return output;
+		return output.toString().trim();
 	}
 	
 	private void filterEngineOutput(String parsedCmd, String filter)
 	{
-		Stream<String> linesFromString = parsedCmd.lines();
-		linesFromString.forEach(l -> { if (l.contains(filter)) System.err.println(l); });
+		parsedCmd.lines().filter(l -> l.contains(filter)).forEach(System.err::println);
 	}
 	
 	protected boolean performTest(int timeout) throws IOException, InterruptedException {
@@ -162,139 +162,47 @@ public abstract class AbstractEubosIntegration {
 	}
 	
 	protected boolean performTestHelper(int timeout, boolean checkInfoMsgs, long hashEntry, int mateInX) throws IOException, InterruptedException {
-		boolean mateDetected = false;
-		String mateExpectation = String.format("mate %d", mateInX);
-		testOutput.flush();
-		inputToEngine.flush();
-		int commandNumber = 1;
-		for (CommandPair currCmdPair: commands) {
-			String inputCmd = currCmdPair.getIn();
-			String parsedCmd= "";
-			// Pass command to engine
-			if (inputCmd != null) {
-				//EubosEngineMain.logger.info(String.format("************* %s", inputCmd));
-				if (inputCmd.startsWith("position") || inputCmd.startsWith("go")) {
-					Thread.sleep(sleep_50ms);
-					// Seed hash table with problematic hash
-					if (classUnderTest.rootPosition != null && hashEntry != 0L) {
-						long problemHash = classUnderTest.rootPosition.getHash();
-						//EubosEngineMain.logger.info(String.format("*************** using hash code %d", problemHash));
-						classUnderTest.hashMap.putTransposition(problemHash, hashEntry);
-					}
-				}
-				inputToEngine.write(inputCmd);
-				inputToEngine.flush();
+		lastScoreLine = null;
+		runCommands(timeout, checkInfoMsgs, hashEntry, false);
+		if (mateInX != 0) {
+			// The final score reported by the engine must be the expected mate, not just some earlier iteration
+			String expectation = String.format("mate %d ", mateInX);
+			if (lastScoreLine == null || !(lastScoreLine + " ").contains(expectation)) {
+				System.err.println(String.format("final score line '%s' does not report '%s'", lastScoreLine, expectation.trim()));
+				failed = true;
 			}
-			// Test expected command was received
-			if (currCmdPair.expectOutput()) {
-				boolean received = false;
-				boolean accumulate = false;
-				int timer = 0;
-				String recievedCmd = "";
-				// Receive message or wait for timeout to expire.
-				while (!received && timer < timeout) {
-					// Give the engine thread some CPU time
-					Thread.sleep(sleep_50ms);
-					timer += sleep_50ms;
-					testOutput.flush();
-					if (accumulate) {
-						recievedCmd += testOutput.toString();
-					} else {
-						recievedCmd = testOutput.toString();
-					}
-					if (recievedCmd != null && !recievedCmd.isEmpty()) {
-						testOutput.reset();
-						// Ignore any line starting with info, if not checking infos
-					    parsedCmd = parseReceivedCommandString(recievedCmd, checkInfoMsgs);
-					    if (!parsedCmd.isBlank()) {
-					    	System.err.println(parsedCmd);
-							if (currCmdPair.isExpectedOutput(parsedCmd)) {
-								received = true;
-								accumulate = false;
-								if (parsedCmd.contains(mateExpectation)) {
-									mateDetected = true;
-								}
-								filterEngineOutput(parsedCmd, "mate");
-								filterEngineOutput(parsedCmd, "bestmove");
-							} else if (parsedCmd.contains(mateExpectation)) {
-								mateDetected = true;
-								accumulate = true;
-							}
-					    }
-					}
-				}
-				if (!received) {
-					failed = true;
-					System.err.println(inputCmd + currCmdPair.getOut() + "command that failed " + (commandNumber-3));
-				}
-				commandNumber++;
-			} else {
-				Thread.sleep(sleep_50ms);
-			}
-		}
-		if (mateInX != 0 && !mateDetected) {
-			failed = true;
 		}
 		return !failed;
 	}
 	
 	public boolean trainingDataMonitor(int expectedScore) throws IOException, InterruptedException {
-		boolean checkInfoMsgs = true;
-		boolean mateDetected = false;
-		int mateInX = 0;
 		if (Score.isMate((short)expectedScore)) return true;
+		lastScore = 0;
+		runCommands(MONITOR_TIMEOUT_MS, true, 0L, true);
+		if (lastScore != expectedScore) {
+			System.err.println(lastScore + " is not " + expectedScore);
+			failed = true;
+		}
+		return !failed;
+	}
+	
+	/**
+	 * Sends each queued command to the engine and waits for any expected output.
+	 * @param monitorMode if true, a "bestmove" line also satisfies the wait (even if unexpected), output isn't echoed,
+	 *                    and the settling delay follows the command rather than preceding it
+	 */
+	private void runCommands(int timeout, boolean checkInfoMsgs, long hashEntry, boolean monitorMode)
+			throws IOException, InterruptedException {
 		testOutput.flush();
 		inputToEngine.flush();
 		int commandNumber = 1;
-		for (CommandPair currCmdPair: commands) {
+		for (CommandPair currCmdPair : commands) {
 			String inputCmd = currCmdPair.getIn();
-			String parsedCmd= "";
-			// Pass command to engine
 			if (inputCmd != null) {
-				inputToEngine.write(inputCmd);
-				inputToEngine.flush();
-				if (inputCmd.startsWith("position") || inputCmd.startsWith("go")) {
-					Thread.sleep(sleep_50ms);
-				}
+				sendCommand(inputCmd, hashEntry, monitorMode);
 			}
-			// Test expected command was received
 			if (currCmdPair.expectOutput()) {
-				boolean received = false;
-				int timer = 0;
-				boolean accumulate = false;
-				String recievedCmd = "";
-				// Receive message or wait for timeout to expire.
-				while (!received && timer < 60000) {
-					// Give the engine thread some CPU time
-					Thread.sleep(sleep_50ms);
-					timer += sleep_50ms;
-					testOutput.flush();
-					if (accumulate) {
-						recievedCmd += testOutput.toString();
-					} else {
-						recievedCmd = testOutput.toString();
-					}
-					if (recievedCmd != null && !recievedCmd.isEmpty()) {
-						//System.err.println(recievedCmd);
-						if (!accumulate)
-							//System.out.println(recievedCmd);
-						testOutput.reset();
-					    parsedCmd = parseReceivedCommandString(recievedCmd, checkInfoMsgs);
-					    if (!parsedCmd.isEmpty()) { // want to use isBlank(), but that is Java 11 only.
-					    	if (currCmdPair.isExpectedOutput(parsedCmd)) {
-								received = true;
-								accumulate = false;
-							}
-					    	else if (parsedCmd.contains(BEST_PREFIX)) {
-								//filterEngineOutput(parsedCmd, "info");
-								//filterEngineOutput(parsedCmd, "bestmove");
-								accumulate = false;
-								received = true;
-							}
-					    }
-					}
-				}
-				if (!received) {
+				if (!awaitExpectedOutput(currCmdPair, timeout, checkInfoMsgs, monitorMode)) {
 					failed = true;
 					System.err.println(inputCmd + currCmdPair.getOut() + "command that failed " + (commandNumber-3));
 				}
@@ -303,13 +211,54 @@ public abstract class AbstractEubosIntegration {
 				Thread.sleep(sleep_50ms);
 			}
 		}
-		if (mateInX != 0 && !mateDetected) {
-			failed = true;
+	}
+	
+	private void sendCommand(String inputCmd, long hashEntry, boolean monitorMode) throws IOException, InterruptedException {
+		boolean needsSettling = inputCmd.startsWith("position") || inputCmd.startsWith("go");
+		if (needsSettling && !monitorMode) {
+			Thread.sleep(sleep_50ms);
+			// Seed hash table with problematic hash
+			if (classUnderTest.rootPosition != null && hashEntry != 0L) {
+				classUnderTest.hashMap.putTransposition(classUnderTest.rootPosition.getHash(), hashEntry);
+			}
 		}
-		if (lastScore != expectedScore) {
-			System.err.println(lastScore + " is not " + expectedScore);
-			failed = true;
+		inputToEngine.write(inputCmd);
+		inputToEngine.flush();
+		if (needsSettling && monitorMode) {
+			Thread.sleep(sleep_50ms);
 		}
-		return !failed;
+	}
+	
+	private boolean awaitExpectedOutput(CommandPair cmdPair, int timeout, boolean checkInfoMsgs, boolean monitorMode)
+			throws IOException, InterruptedException {
+		boolean received = false;
+		int timer = 0;
+		while (!received && timer < timeout) {
+			// Give the engine thread some CPU time
+			Thread.sleep(sleep_50ms);
+			timer += sleep_50ms;
+			testOutput.flush();
+			String chunk = testOutput.toString();
+			if (chunk.isEmpty()) continue;
+			testOutput.reset();
+			String parsedCmd = parseReceivedCommandString(chunk, checkInfoMsgs);
+			if (parsedCmd.isBlank()) continue;
+			// Only the newly received output is echoed
+			if (!monitorMode) {
+				System.err.println(parsedCmd);
+			}
+			parsedCmd.lines().filter(l -> l.contains(" score ")).forEach(l -> lastScoreLine = l);
+			if (cmdPair.isExpectedOutput(parsedCmd)) {
+				received = true;
+				if (!monitorMode) {
+					filterEngineOutput(parsedCmd, "mate");
+					filterEngineOutput(parsedCmd, "bestmove");
+				}
+			} else if (monitorMode && parsedCmd.contains(BEST_PREFIX)) {
+				// Don't keep waiting if the engine has already finished searching
+				received = true;
+			}
+		}
+		return received;
 	}
 }

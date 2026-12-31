@@ -81,6 +81,7 @@ public class EubosEngineMain extends AbstractEngine {
 	public static final boolean ENABLE_TRANSPOSITION_TABLE = true;
 	public static final boolean ENABLE_LATE_MOVE_REDUCTION = true;
 	public static final boolean ENABLE_NULL_MOVE_PRUNING = true;
+	public static final boolean ENABLE_NULL_MOVE_IN_MATE_SEARCH = true;
 	public static final boolean ENABLE_REVERSE_FUTILITY_PRUNING = true;
 	public static final boolean ENABLE_STAGED_MOVE_GENERATION = true;
 	public static final boolean ENABLE_PINNED_TO_KING_CHECK_IN_ILLEGAL_DETECTION = true;
@@ -145,25 +146,34 @@ public class EubosEngineMain extends AbstractEngine {
 		logger.setLevel(Level.INFO);
 	}
 	
+	private long allocatedHashSize = -1;
+	
 	private void createEnginePermanentDataStructures() {
+		// Release references to the old table first, so that the old and new tables are never both live
+		hashMap = null;
+		whiteRefScore = null;
+		blackRefScore = null;
+		long sizeToAllocate = hashSize;
+		FixedSizeTranspositionTable newMap = null;
 		try {
-			hashMap = new FixedSizeTranspositionTable(hashSize, numberOfWorkerThreads);
+			newMap = new FixedSizeTranspositionTable(sizeToAllocate, numberOfWorkerThreads);
 		} catch (OutOfMemoryError oome) {
 			long heapFreeSize = Runtime.getRuntime().freeMemory()/1_000_000L;
-			logger.severe(String.format("Out of mem %s allocating hashMap=%d MB, trying %d free size",
-					oome.getMessage(), hashSize, heapFreeSize));
-			hashMap = new FixedSizeTranspositionTable(Math.max(heapFreeSize/2, 0), numberOfWorkerThreads);
-        } catch (Exception e) {
-        	logger.severe(String.format("Exception occurred allocating hashMap=%d MB: %s",
-        			hashSize, e.getMessage()));
-        } finally {
-        	if (hashMap != null) {
-        		createdHashTable = true;
-    			dc = new DrawChecker();
-    			whiteRefScore = new ReferenceScore(hashMap);
-    			blackRefScore = new ReferenceScore(hashMap);
-        	}
-        }
+			sizeToAllocate = Math.max(heapFreeSize/2, MIN_HASH_SIZE);
+			logger.severe(String.format("Out of mem %s allocating hashMap=%d MB, trying %d MB",
+					oome.getMessage(), hashSize, sizeToAllocate));
+			newMap = new FixedSizeTranspositionTable(sizeToAllocate, numberOfWorkerThreads);
+		}
+		hashMap = newMap;
+		allocatedHashSize = sizeToAllocate;
+		createdHashTable = true;
+		resetGameState();
+	}
+	
+	private void resetGameState() {
+		dc = new DrawChecker();
+		whiteRefScore = new ReferenceScore(hashMap);
+		blackRefScore = new ReferenceScore(hashMap);
 	}
 
 	public void receive(EngineInitializeRequestCommand command) {
@@ -189,8 +199,10 @@ public class EubosEngineMain extends AbstractEngine {
 			/* In Heroku Eubos deployments for lichess-bot, we never get a new game UCI command; 
 			 * so we need to rebuild the hash table if it was resized from the defaults, force this
 			 * by setting the created flag to false. */
-			createdHashTable = false;
-			createEnginePermanentDataStructures();
+			if (hashMap == null || allocatedHashSize != hashSize) {
+				createdHashTable = false;
+				createEnginePermanentDataStructures();
+			}
 		}
 		if (command.name.startsWith("Threads")) {
 			numberOfWorkerThreads = Integer.parseInt(command.value);
@@ -219,8 +231,14 @@ public class EubosEngineMain extends AbstractEngine {
 
 	public void receive(EngineNewGameCommand command) {
 		logger.fine("New Game");
-		createdHashTable = false;
-		createEnginePermanentDataStructures();
+		if (hashMap != null && createdHashTable && allocatedHashSize == hashSize) {
+			// Table is already the right size, just clear it rather than reallocating
+			hashMap.reset();
+			resetGameState();
+		} else {
+			createdHashTable = false;
+			createEnginePermanentDataStructures();
+		}
 	}
 
 	public void receive(EngineAnalyzeCommand command) {
@@ -249,6 +267,14 @@ public class EubosEngineMain extends AbstractEngine {
 	}
 
 	public void receive(EngineStartCalculatingCommand command) {
+		if (!createdHashTable) {
+			createEnginePermanentDataStructures();
+		}
+		if (rootPosition == null) {
+			// "go" received without a preceding "position", assume the standard start position
+			lastFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+			rootPosition = new PositionManager(lastFen, dc);
+		}
 		if (ENABLE_TT_DIAGNOSTIC_LOGGING) {
 			hashMap.resetDiagnostics();
 		}
@@ -269,12 +295,18 @@ public class EubosEngineMain extends AbstractEngine {
 			
 			//Note: will come here if generating training and random move or after GENERATE_TRAINING_FIRST_MOVEs played randomly
 			moveSearcherFactory(command);
-			ms.start();
+			if (ms != null) {
+				ms.start();
+			} else {
+				// No searcher could be created (e.g. no random training move available), don't re-run a stale one
+				convertToGenericAndSendBestMove(MoveList.getRandomMove(rootPosition));
+			}
 		}
 	}
 	
 	int selectedRandomMove = Move.NULL_MOVE;
 	private void moveSearcherFactory(EngineStartCalculatingCommand command) {
+		ms = null; // Never leave a previous (already started) searcher in place
 		// Update the Reference Score, used by the Search process, for the new root position
 		ReferenceScore refScore = rootPosition.onMoveIsWhite() ? whiteRefScore : blackRefScore;
 		// Parse clock time data
@@ -483,6 +515,13 @@ public class EubosEngineMain extends AbstractEngine {
 	
 	private void convertToGenericAndSendBestMove(int nativeBestMove) {
 		sendInfoString(rootPosition.getFen());
+		if (nativeBestMove == Move.NULL_MOVE) {
+			// No legal move exists (mate/stalemate) or none could be determined, there is nothing valid to report
+			String msg = String.format("no legal best move available in %s", rootPosition.getFen());
+			logger.severe(msg);
+			sendInfoString(msg);
+			return;
+		}
 		GenericMove bestMove = Move.toGenericMove(nativeBestMove);
 		if (ENABLE_LOGGING) {
 			logger.info(String.format("Best Move %s", bestMove));
@@ -546,6 +585,10 @@ public class EubosEngineMain extends AbstractEngine {
 		return transToValidate;
 	}
 	
+	private static boolean hasTrustedPv(SearchResult result) {
+		return result.pv != null && result.pv.length > 0 && result.trusted;
+	}
+	
 	private int getTrustedMove(SearchResult result) {
 		int trustedMove = Move.NULL_MOVE;
 		long trustedTrans = 0L;
@@ -563,7 +606,7 @@ public class EubosEngineMain extends AbstractEngine {
 			boolean trustedMoveWasFromTrans = false;
 			
 			if (numberOfWorkerThreads == 1) {
-				if (result.pv != null && result.trusted) {
+				if (hasTrustedPv(result)) {
 					trustedMove = result.pv[0];
 				} else if (transpositionIsValid(trustedTrans)) {
 					trustedMove = Move.valueOfFromTransposition(trustedTrans, rootPosition.getTheBoard());
@@ -575,7 +618,7 @@ public class EubosEngineMain extends AbstractEngine {
 					trustedMoveWasFromTrans = true;
 					sendInfoString(String.format("getTrustedMove %s",
 							       Transposition.report(trustedTrans, rootPosition.getTheBoard())));
-				} else if (result.pv != null && result.trusted) {
+				} else if (hasTrustedPv(result)) {
 					trustedMove = result.pv[0];
 				}
 			}
@@ -631,17 +674,19 @@ public class EubosEngineMain extends AbstractEngine {
 	@Override
 	protected void quit() {
 		//logger.info("Quitting Eubos");
-		// Request an early terminate of the move searcher.
-		if (ms != null)
-			ms.halt();
-		try {
-			Thread.sleep(3000);
-		} catch (InterruptedException e) {
-			
-		}
-		if (ms != null && ms.isAlive()) {
-			logger.severe("failed to stop moveSearcher, killing VM.");
-			System.exit(0);
+		// Request an early terminate of the move searcher, and wait (up to 3s) for it to finish.
+		AbstractMoveSearcher searcher = ms;
+		if (searcher != null) {
+			searcher.halt();
+			try {
+				searcher.join(3000);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			if (searcher.isAlive()) {
+				logger.severe("failed to stop moveSearcher, killing VM.");
+				System.exit(0);
+			}
 		}
 	}
 	

@@ -8,12 +8,19 @@ import eubos.main.EubosEngineMain;
 import eubos.search.History;
 import eubos.search.KillerList;
 import it.unimi.dsi.fastutil.ints.IntArrays;
+import it.unimi.dsi.fastutil.ints.IntComparator;
 
 public class MoveListIterator implements PrimitiveIterator.OfInt {
+
+	// Set false to fall back to a full up-front sort (for bisecting search behaviour changes)
+	private static final boolean LAZY_SORT = true;
 
 	private int [] moves = { Move.NULL_MOVE };
 	private int next = 0;
 	private int count = 0;
+	// Lazy ordering: when non-null, the best remaining move is selected on demand (partial selection sort)
+	private IntComparator lazyComparator = null;
+	private IntComparator pendingComparator = null;
 	
 	public MoveAdderPromotions ma_promotions;
 	public MoveAdderCaptures ma_captures;
@@ -102,28 +109,57 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	@Override
 	public int nextInt() {
 		if (hasNext()) {
+			if (lazyComparator != null) {
+				selectBestRemaining();
+			}
 			return moves[next++];
 		} else {
 			return Move.NULL_MOVE;
 		}
 	}
 
+	private void selectBestRemaining() {
+		int best = next;
+		for (int i = next + 1; i < count; i++) {
+			if (lazyComparator.compare(moves[i], moves[best]) < 0) {
+				best = i;
+			}
+		}
+		if (best != next) {
+			int tmp = moves[best];
+			moves[best] = moves[next];
+			moves[next] = tmp;
+		}
+	}
+	
 	private void set(int[] move_array, int length) {
 		moves = move_array;
 		count = length;
 		next = 0;
+		if (pendingComparator != null && !LAZY_SORT) {
+			// Diagnostic path: sort the whole list up front (comparators order best-first)
+			IntArrays.quickSort(move_array, 0, length, pendingComparator);
+			lazyComparator = null;
+		} else {
+			lazyComparator = pendingComparator;
+		}
+		pendingComparator = null;
 	}
 	
 	private void set(int move) {
 		moves[0] = move;
 		count = 1;
 		next = 0;
+		lazyComparator = null;
+		pendingComparator = null;
 	}
 	
 	private void empty() {
 		moves[0] = Move.NULL_MOVE;
 		count = 0;
 		next = 0;
+		lazyComparator = null;
+		pendingComparator = null;
 	}
 	
 	public void getNextMovesAtPly() {
@@ -269,13 +305,14 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	}
 
 	private void sortQuietMoves() {
+		pendingComparator = null;
 		if (state.moves_index < 2) return;
 		switch (ordering % 3) {
 		case 0:
 			/* Don't order the move list in this case. */
 			break;
 		case 1:
-			IntArrays.quickSort(state.moves, 0, state.moves_index, history.moveHistoryComparator);
+			pendingComparator = history.moveHistoryComparator; // selected lazily in nextInt()
 			break;
 		case 2:
 			IntArrays.quickSort(state.moves, 0, state.moves_index, history.moveHistoryComparator);
@@ -290,6 +327,7 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	}
 	
 	private void sortTacticalMoves() {
+		pendingComparator = null;
 		if (state.moves_index < 2) return;
 		if (ply == 0) {
 			// At the root node use different mechanisms for move ordering in different threads
@@ -298,7 +336,7 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 				/* Don't order the move list in this case. */
 				break;
 			case 1:
-				IntArrays.quickSort(state.moves, 0, state.moves_index, Move.mvvLvaComparator);
+				pendingComparator = Move.mvvLvaComparator; // selected lazily in nextInt()
 				break;
 			case 2:
 				IntArrays.quickSort(state.moves, 0, state.moves_index, Move.mvvLvaComparator);
@@ -310,8 +348,8 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 				break;
 			}
 		} else {
-			// At all other nodes use MVV/LVA
-			IntArrays.quickSort(state.moves, 0, state.moves_index, Move.mvvLvaComparator);
+			// At all other nodes use MVV/LVA, selected lazily in nextInt()
+			pendingComparator = Move.mvvLvaComparator;
 		}
 	}	
 	
