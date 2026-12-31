@@ -345,8 +345,8 @@ public class Board {
 		
 		if (mh.promotedPiece != Piece.NONE) {
 			passedPawns &= ~mh.initialSquareMask;
-			insufficient = isInsufficientMaterial();
 			incrementallyUpdateStateForPromotionForBlack(mh.pieceToMove, mh.promotedPiece, mh.originBitOffset, mh.targetBitOffset);
+			insufficient = isInsufficientMaterial();
 		} else {
 			hashUpdater.doBasicMove(mh.targetBitOffset, mh.originBitOffset, mh.pieceToMove);
 			updateAccumulatorsForBasicMoveBlack(mh.pieceToMove, mh.originBitOffset, mh.targetBitOffset);
@@ -1099,7 +1099,7 @@ public class Board {
 		}
 		scratchBitBoard = pieces[Piece.PAWN] & side & (~BitBoard.RankMask_Lut[IntRank.R7]);;
 		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			Piece.pawn_generateMoves_White(ml, this, bit_offset);
+			Piece.pawn_generateQuietMoves_White(ml, this, bit_offset);
 			scratchBitBoard ^= (1L << bit_offset);
 		}
 		scratchBitBoard = pieces[Piece.KING] & side;
@@ -1132,7 +1132,7 @@ public class Board {
 		}
 		scratchBitBoard = pieces[Piece.PAWN] & side & (~BitBoard.RankMask_Lut[IntRank.R2]);
 		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			Piece.pawn_generateMoves_Black(ml, this, bit_offset);
+			Piece.pawn_generateQuietMoves_Black(ml, this, bit_offset);
 			scratchBitBoard ^= (1L << bit_offset);
 		}
 		scratchBitBoard = pieces[Piece.KING] & side;
@@ -1174,58 +1174,6 @@ public class Board {
 		}
 	}
 	
-	public void addMoves_CapturesExcludingPawnPromotions_White_Endgame(IAddMoves ml) {
-		// Optimisations for generating move lists in extended search
-		long opponentPieces = blackPieces;
-		long side = whitePieces;
-		long scratchBitBoard;
-		int bit_offset = BitBoard.INVALID;
-		scratchBitBoard = pieces[Piece.KING] & side;
-		bit_offset = BitBoard.convertToBitOffset(scratchBitBoard);			
-		long kingAttacksMask = SquareAttackEvaluator.KingMove_Lut[bit_offset];
-		if ((opponentPieces & kingAttacksMask) != 0) {
-			Piece.king_generateMovesExtSearch_White(ml, this, bit_offset);
-		}
-		// Only search pawn moves that cannot be a promotion
-		scratchBitBoard = pieces[Piece.PAWN] & side & (~BitBoard.RankMask_Lut[IntRank.R7]);
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {		
-			Piece.pawn_generateMovesForExtendedSearch_White(ml, this, bit_offset);
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.QUEEN] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {	
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {
-				Piece.queen_generateMovesExtSearch_White(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.ROOK] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {	
-				Piece.rook_generateMovesExtSearch_White(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.BISHOP] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {			
-				Piece.bishop_generateMovesExtSearch_White(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.KNIGHT] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long knightAttacksMask = SquareAttackEvaluator.KnightMove_Lut[bit_offset];
-			if ((opponentPieces & knightAttacksMask) != 0) {
-				Piece.knight_generateMovesExtSearch_White(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-	}
-
 	public void addMoves_CapturesExcludingPawnPromotions_White(IAddMoves ml) {
 		// Optimisations for generating move lists in extended search
 		long opponentPieces = blackPieces;
@@ -1278,57 +1226,6 @@ public class Board {
 		}
 	}
 	
-	public void addMoves_CapturesExcludingPawnPromotions_Black_Endgame(IAddMoves ml) {
-		// Optimisations for generating move lists in extended search
-		long opponentPieces = whitePieces;
-		long side = blackPieces;
-		long scratchBitBoard;
-		int bit_offset = BitBoard.INVALID;
-		scratchBitBoard = pieces[Piece.KING] & side;
-		bit_offset = BitBoard.convertToBitOffset(scratchBitBoard);		
-		long kingAttacksMask = SquareAttackEvaluator.KingMove_Lut[bit_offset];
-		if ((opponentPieces & kingAttacksMask) != 0) {
-			Piece.king_generateMovesExtSearch_Black(ml, this, bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.PAWN] & side & (~BitBoard.RankMask_Lut[IntRank.R2]);
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			Piece.pawn_generateMovesForExtendedSearch_Black(ml, this, bit_offset);
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.QUEEN] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {
-				Piece.queen_generateMovesExtSearch_Black(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.ROOK] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {	
-				Piece.rook_generateMovesExtSearch_Black(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.BISHOP] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long attacksMask = SquareAttackEvaluator.directAttacksOnPosition_Lut[bit_offset];
-			if ((opponentPieces & attacksMask) != 0) {			
-				Piece.bishop_generateMovesExtSearch_Black(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-		scratchBitBoard = pieces[Piece.KNIGHT] & side;
-		while (scratchBitBoard != 0L && (bit_offset = BitBoard.convertToBitOffset(scratchBitBoard)) != BitBoard.INVALID) {
-			long knightAttacksMask = SquareAttackEvaluator.KnightMove_Lut[bit_offset];
-			if ((opponentPieces & knightAttacksMask) != 0) {
-				Piece.knight_generateMovesExtSearch_Black(ml, this, bit_offset);
-			}
-			scratchBitBoard ^= (1L << bit_offset);
-		}
-	}
-		
 	public void addMoves_CapturesExcludingPawnPromotions_Black(IAddMoves ml) {
 		long opponentPieces = whitePieces;
 		long side = blackPieces;
