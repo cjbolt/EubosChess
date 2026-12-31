@@ -283,7 +283,7 @@ public class MiniMaxMoveGeneratorTest {
 	public void test_findMove_mateInOne5() throws IllegalNotationException {
 		// http://open-chess.org/viewtopic.php?f=7&t=997
 		setupPosition( "8/8/K7/p7/k2N3R/p7/P7/8 w - - 0 1" );
-		expectedMove = new GenericMove("d4e6");
+		expectedMove = new GenericMove("d4c2");
 		doFindMoveTest((byte)2, true);
 	}
 

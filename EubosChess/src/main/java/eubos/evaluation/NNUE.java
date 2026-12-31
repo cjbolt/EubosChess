@@ -129,10 +129,38 @@ public class NNUE
 	private final NNUEAccumulator whiteAccumulator;
 	private final NNUEAccumulator blackAccumulator;
 
+	// Saved accumulator state, one entry per ply made on the board.
+	private short[][] whiteStack = new short[0][];
+	private short[][] blackStack = new short[0][];
+	private int sp = 0;
+
 	public NNUE()
 	{
 		whiteAccumulator = new NNUEAccumulator();
 		blackAccumulator = new NNUEAccumulator();
+	}
+
+	/* Save the current accumulators; call once per legal move, before any incremental update. */
+	public void push() {
+		if (sp == whiteStack.length) {
+			int newLen = Math.max(64, whiteStack.length * 2);
+			whiteStack = java.util.Arrays.copyOf(whiteStack, newLen);
+			blackStack = java.util.Arrays.copyOf(blackStack, newLen);
+		}
+		if (whiteStack[sp] == null) {
+			whiteStack[sp] = new short[HIDDEN_SIZE];
+			blackStack[sp] = new short[HIDDEN_SIZE];
+		}
+		System.arraycopy(whiteAccumulator.values, 0, whiteStack[sp], 0, HIDDEN_SIZE);
+		System.arraycopy(blackAccumulator.values, 0, blackStack[sp], 0, HIDDEN_SIZE);
+		sp++;
+	}
+
+	/* Restore the accumulators saved by the matching push(). */
+	public void pop() {
+		sp--;
+		System.arraycopy(whiteStack[sp], 0, whiteAccumulator.values, 0, HIDDEN_SIZE);
+		System.arraycopy(blackStack[sp], 0, blackAccumulator.values, 0, HIDDEN_SIZE);
 	}
 
 	public void fullAccumulatorUpdate(int[] white_pieces, int[] white_squares, int[] black_pieces, int[] black_squares)

@@ -334,6 +334,7 @@ public class Board {
 		}
 		
 		// Initialise En Passant target square
+		nnue.push();
 		setEnPassantTargetSq(BitBoard.INVALID);
 		
 		if (mh.isCapture) {
@@ -475,6 +476,7 @@ public class Board {
 		}
 		
 		// Initialise En Passant target square
+		nnue.push();
 		setEnPassantTargetSq(BitBoard.INVALID);
 		
 		if (mh.isCapture) {
@@ -550,6 +552,7 @@ public class Board {
 	public void undoMoveWhite(int moveToUndo) {
 		// unload move
 		mh.unpackToUndoMove(moveToUndo);
+		nnue.pop();
 		
 		// Check assertions, if enabled in build
 		if (EubosEngineMain.ENABLE_ASSERTS) {
@@ -563,11 +566,9 @@ public class Board {
 			pieces[mh.promotedPiece] ^= mh.initialSquareMask;	
 			pieces[INDEX_PAWN] |= mh.targetSquareMask;
 			me.updateWhenUndoingPromotion(mh.promotedPiece, mh.originBitOffset, mh.targetBitOffset);
-			updateAccumulatorsForPromotionWhite(mh.pieceToMove, mh.promotedPiece, mh.originBitOffset, mh.targetBitOffset);
 		} else {
 			// Piece type doesn't change across boards, update piece-specific bitboard and accumulators
 			pieces[mh.pieceType] ^= mh.positionsMask;
-			updateAccumulatorsForBasicMoveWhite(mh.pieceToMove, mh.originBitOffset, mh.targetBitOffset);
 		}
 		// Switch colour bitboard
 		whitePieces ^= mh.positionsMask;
@@ -600,6 +601,7 @@ public class Board {
 	public void undoMoveBlack(int moveToUndo) {
 		// unload move
 		mh.unpackToUndoMove(moveToUndo);
+		nnue.pop();
 		
 		// Check assertions, if enabled in build
 		if (EubosEngineMain.ENABLE_ASSERTS) {
@@ -615,11 +617,9 @@ public class Board {
 			pieces[INDEX_PAWN] |= mh.targetSquareMask;
 			int fullPromotedPiece = (mh.promotedPiece|Piece.BLACK);
 			me.updateWhenUndoingPromotion(fullPromotedPiece, mh.originBitOffset, mh.targetBitOffset);
-			updateAccumulatorsForPromotionBlack(mh.pieceToMove, fullPromotedPiece, mh.originBitOffset, mh.targetBitOffset);	
 		} else {
 			// Piece type doesn't change across boards, update piece-specific bitboard and accumulators
 			pieces[mh.pieceType] ^= mh.positionsMask;
-			updateAccumulatorsForBasicMoveBlack(mh.pieceToMove, mh.originBitOffset, mh.targetBitOffset);
 		}
 		// Switch colour bitboard
 		blackPieces ^= mh.positionsMask;
@@ -835,15 +835,11 @@ public class Board {
 			whitePieces ^= (wksc_mask);
 			allPieces ^= (wksc_mask);
 			hashUpdater.doBasicMove(BitBoard.h1, BitBoard.f1, Piece.WHITE_ROOK);
-			nnue.iterativeAccumulatorSubtractWhite(convertPiece(Piece.WHITE_ROOK), BitBoard.f1);
-			nnue.iterativeAccumulatorAddWhite(convertPiece(Piece.WHITE_ROOK), BitBoard.h1);
 		} else {
 			pieces[INDEX_ROOK] ^= (wqsc_mask);
 			whitePieces ^= (wqsc_mask);
 			allPieces ^= (wqsc_mask);
 			hashUpdater.doBasicMove(BitBoard.a1, BitBoard.d1, Piece.WHITE_ROOK);
-			nnue.iterativeAccumulatorSubtractWhite(convertPiece(Piece.WHITE_ROOK), BitBoard.d1);
-			nnue.iterativeAccumulatorAddWhite(convertPiece(Piece.WHITE_ROOK), BitBoard.a1);
 		}
 	}
 	
@@ -853,15 +849,11 @@ public class Board {
 			blackPieces ^= (bksc_mask);
 			allPieces ^= (bksc_mask);
 			hashUpdater.doBasicMove(BitBoard.h8, BitBoard.f8, Piece.BLACK_ROOK);
-			nnue.iterativeAccumulatorSubtractBlack(convertPiece(Piece.BLACK_ROOK), BitBoard.f8);
-			nnue.iterativeAccumulatorAddBlack(convertPiece(Piece.BLACK_ROOK), BitBoard.h8);
 		} else {
 			pieces[INDEX_ROOK] ^= (bqsc_mask);
 			blackPieces ^= (bqsc_mask);
 			allPieces ^= (bqsc_mask);
 			hashUpdater.doBasicMove(BitBoard.a8, BitBoard.d8, Piece.BLACK_ROOK);
-			nnue.iterativeAccumulatorSubtractBlack(convertPiece(Piece.BLACK_ROOK), BitBoard.d8);
-			nnue.iterativeAccumulatorAddBlack(convertPiece(Piece.BLACK_ROOK), BitBoard.a8);
 		}
 	}
 	
@@ -1506,7 +1498,6 @@ public class Board {
 	
 	public void incrementallyUpdateStateForUndoCaptureForWhite(int targetPiece, int capturedPieceSquare) {
 		me.updateForReplacedCapture(targetPiece, capturedPieceSquare);
-		updateAccumulatorsForReplaceCaptureForWhite(targetPiece, capturedPieceSquare);
 	}
 	
 	public void incrementallyUpdateStateForPromotionForWhite(int pieceToMove, int promotedPiece, int originBitOffset, int targetBitOffset) {
@@ -1540,7 +1531,6 @@ public class Board {
 	
 	public void incrementallyUpdateStateForUndoCaptureForBlack(int targetPiece, int capturedPieceSquare) {
 		me.updateForReplacedCapture(targetPiece, capturedPieceSquare);
-		updateAccumulatorsForReplaceCaptureForBlack(targetPiece, capturedPieceSquare);
 	}
 	
 	public void incrementallyUpdateStateForPromotionForBlack(int pieceToMove, int promotedPiece, int originBitOffset, int targetBitOffset) {

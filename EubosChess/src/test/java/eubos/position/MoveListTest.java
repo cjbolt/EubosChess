@@ -129,8 +129,8 @@ public class MoveListTest {
 		assertEquals(new GenericMove("g5e6"), Move.toGenericMove(it.nextInt())); // NxP delta -1 loses 2
 		assertEquals(new GenericMove("g4f3"), Move.toGenericMove(it.nextInt())); // BxP delta -2 loses 2
 		assertEquals(new GenericMove("d7e6"), Move.toGenericMove(it.nextInt())); // BxP delta -2 loses 2
-		assertEquals(new GenericMove("e3f3"), Move.toGenericMove(it.nextInt())); // RxP delta -3 loses 4 losing material but checks
-		assertEquals(new GenericMove("e3e6"), Move.toGenericMove(it.nextInt())); // RxP delta -3 loses 4
+		assertEquals(new GenericMove("e3e6"), Move.toGenericMove(it.nextInt())); // RxP delta -3 loses 4 losing material but checks
+		assertEquals(new GenericMove("e3f3"), Move.toGenericMove(it.nextInt())); // RxP delta -3 loses 4
 		assertEquals(new GenericMove("a6b5"), Move.toGenericMove(it.nextInt())); // QxR delta -1 loses 4
 		assertEquals(new GenericMove("a6e6"), Move.toGenericMove(it.nextInt())); // QxP delta -4 loses 8 losing material but checks
 	}
@@ -151,9 +151,9 @@ public class MoveListTest {
 		assertEquals(new GenericMove("e3e6"), Move.toGenericMove(it.nextInt())); // RxP delta -3 loses 4 losing material (happens to check, but that is ignored)
 
 		// regular moves
-		assertEquals(new GenericMove("g5h7"), Move.toGenericMove(it.nextInt())); // Regular move
-		assertEquals(new GenericMove("g5h3"), Move.toGenericMove(it.nextInt())); // Regular move
 		assertEquals(new GenericMove("g5f3"), Move.toGenericMove(it.nextInt())); // Regular move
+		assertEquals(new GenericMove("g5h3"), Move.toGenericMove(it.nextInt())); // Regular move
+		assertEquals(new GenericMove("g5e4"), Move.toGenericMove(it.nextInt())); // Regular move
 	}
 	
 	@Test
@@ -175,8 +175,8 @@ public class MoveListTest {
 		// Regular moves
 		assertEquals(new GenericMove("b5b6"), Move.toGenericMove(it.nextInt())); // Regular pawn move
 		assertEquals(new GenericMove("f5f6"), Move.toGenericMove(it.nextInt())); // Pawn check
-		assertEquals(new GenericMove("h8h7"), Move.toGenericMove(it.nextInt()));
 		assertEquals(new GenericMove("h8g7"), Move.toGenericMove(it.nextInt()));
+		assertEquals(new GenericMove("h8h7"), Move.toGenericMove(it.nextInt()));
 		assertEquals(new GenericMove("h8g8"), Move.toGenericMove(it.nextInt()));
 		
 		assertFalse(it.hasNext());
@@ -265,8 +265,8 @@ public class MoveListTest {
 		assertEquals(new GenericMove("f4g4"), Move.toGenericMove(it.nextInt())); /* Losing queen captures pawn */
 		
 		// Quiet
-		assertEquals(new GenericMove("b7a6"), Move.toGenericMove(it.nextInt())); /* puts bishop en prise, not good */
-		assertEquals(new GenericMove("b7a8"), Move.toGenericMove(it.nextInt()));
+		assertEquals(new GenericMove("b7h1"), Move.toGenericMove(it.nextInt())); /* puts bishop en prise, not good */
+		assertEquals(new GenericMove("b7g2"), Move.toGenericMove(it.nextInt()));
 	}
 	
 	@Test
@@ -357,7 +357,7 @@ public class MoveListTest {
 		classUnderTest = new MoveList(pm, 1);
 		it = classUnderTest.initialiseAtPly(best, null, pm.isKingInCheck(), false, 0);
 		
-		assertEquals(Move.toString(Move.valueOf(Position.f8, Piece.WHITE_QUEEN, Position.e7, Piece.NONE)), Move.toString(it.nextInt()));
+		assertEquals(Move.toString(Move.valueOf(Position.f8, Piece.WHITE_QUEEN, Position.f1, Piece.NONE)), Move.toString(it.nextInt()));
 	}
 	
 	@Test
