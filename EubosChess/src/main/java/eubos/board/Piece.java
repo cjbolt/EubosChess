@@ -477,11 +477,11 @@ public abstract class Piece {
         return fwd & mask;
     }
 
-    private static long rookAttacks(long occ, int sq) {
+    static long rookAttacks(long occ, int sq) {
         return lineAttacks(occ, sq, FILE_LINE[sq]) | lineAttacks(occ, sq, RANK_LINE[sq]);
     }
 
-    private static long bishopAttacks(long occ, int sq) {
+    static long bishopAttacks(long occ, int sq) {
         return lineAttacks(occ, sq, DIAG_LINE[sq]) | lineAttacks(occ, sq, ANTI_LINE[sq]);
     }
 

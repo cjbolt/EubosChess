@@ -376,49 +376,18 @@ public class SquareAttackEvaluator {
 		attacked = (attackingKingMask & KingMove_Lut[attackedBitOffset]) != 0;
 		if (attacked) return true;
 		
-		// Sliders
+		// Sliders: look outwards from the attacked square using the current occupancy
 		long diagonalAttackersMask = isBlackAttacking ? bd.getBlackDiagonal() : bd.getWhiteDiagonal();
 		long rankFileAttackersMask = isBlackAttacking ? bd.getBlackRankFile() : bd.getWhiteRankFile();
+		long occupied = ~bd.getEmpty();
 		
-		long empty = bd.getEmpty();
-		long target = 1L << attackedBitOffset;
-		long attackMask = 0L;
-		
-		if ((directDiagonalAttacksOnPosition_Lut[attackedBitOffset] & diagonalAttackersMask) != 0) {
-			if ((directAttacksOnPositionUpRight_Lut[attackedBitOffset] & diagonalAttackersMask) != 0) {
-				attackMask = BitBoard.downLeftAttacks(diagonalAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionUpLeft_Lut[attackedBitOffset] & diagonalAttackersMask) != 0) {
-				attackMask = BitBoard.downRightAttacks(diagonalAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionDownLeft_Lut[attackedBitOffset] & diagonalAttackersMask) != 0) {
-				attackMask = BitBoard.upRightAttacks(diagonalAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionDownRight_Lut[attackedBitOffset] & diagonalAttackersMask) != 0) {
-				attackMask = BitBoard.upLeftAttacks(diagonalAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
+		if ((directDiagonalAttacksOnPosition_Lut[attackedBitOffset] & diagonalAttackersMask) != 0
+			&& (Piece.bishopAttacks(occupied, attackedBitOffset) & diagonalAttackersMask) != 0) {
+			return true;
 		}
-		if ((directRankFileAttacksOnPosition_Lut[attackedBitOffset] & rankFileAttackersMask) != 0) {
-			if ((directAttacksOnPositionUp_Lut[attackedBitOffset] & rankFileAttackersMask) != 0) {
-				attackMask = BitBoard.downAttacks(rankFileAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionLeft_Lut[attackedBitOffset] & rankFileAttackersMask) != 0) {
-				attackMask = BitBoard.rightAttacks(rankFileAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionDown_Lut[attackedBitOffset] & rankFileAttackersMask) != 0) {
-				attackMask = BitBoard.upAttacks(rankFileAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
-			if ((directAttacksOnPositionRight_Lut[attackedBitOffset] & rankFileAttackersMask) != 0) {
-				attackMask = BitBoard.leftAttacks(rankFileAttackersMask, empty);
-				if ((attackMask & target) != 0) return true;
-			}
+		if ((directRankFileAttacksOnPosition_Lut[attackedBitOffset] & rankFileAttackersMask) != 0
+			&& (Piece.rookAttacks(occupied, attackedBitOffset) & rankFileAttackersMask) != 0) {
+			return true;
 		}
 		
 		return attacked;
