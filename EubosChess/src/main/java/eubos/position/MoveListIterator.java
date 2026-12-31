@@ -8,7 +8,6 @@ import eubos.main.EubosEngineMain;
 import eubos.search.History;
 import eubos.search.KillerList;
 import it.unimi.dsi.fastutil.ints.IntArrays;
-import it.unimi.dsi.fastutil.ints.IntComparator;
 
 public class MoveListIterator implements PrimitiveIterator.OfInt {
 
@@ -37,7 +36,7 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 		
 		public MoveListPly()
 		{
-			moves = new int[110];
+			moves = new int[256]; // Max legal moves in a position is 218, allow headroom for pseudo-legal moves and underpromotions
 		}
 		
 		public void initialise(int best, int[] killer_list, boolean inCheck, boolean extended) {
@@ -49,17 +48,6 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 			nextCheckPoint = 0;
 			moves_index = 0;
 			legal_move_existed = false;
-		}
-	}
-	
-	static final MoveTypeComparator moveTypeComparator = new MoveTypeComparator();
-
-	static class MoveTypeComparator implements IntComparator {
-		@Override
-		public int compare(int move1, int move2) {
-			boolean lt = Move.getType(move1) < Move.getType(move2);
-			boolean eq = Move.getType(move1) == Move.getType(move2);
-			return lt ? 1 : (eq ? 0 : -1); // want list in descending order, hence opposite return values
 		}
 	}
 	
@@ -219,7 +207,8 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	}
 
 	private boolean checkKiller(int killerNum) {
-		if (!Move.areEqual(state.bestMove, state.killers[killerNum]) && 
+		if (state.killers[killerNum] != Move.NULL_MOVE &&
+			!Move.areEqual(state.bestMove, state.killers[killerNum]) && 
 			pm.getTheBoard().isPlayableMove(state.killers[killerNum], state.needToEscapeMate, pm.castling)) {
 			set(state.killers[killerNum]);
 			return true;
@@ -280,6 +269,7 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	}
 
 	private void sortQuietMoves() {
+		if (state.moves_index < 2) return;
 		switch (ordering % 3) {
 		case 0:
 			/* Don't order the move list in this case. */
@@ -300,6 +290,7 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 	}
 	
 	private void sortTacticalMoves() {
+		if (state.moves_index < 2) return;
 		if (ply == 0) {
 			// At the root node use different mechanisms for move ordering in different threads
 			switch (ordering % 3) {
@@ -356,7 +347,6 @@ public class MoveListIterator implements PrimitiveIterator.OfInt {
 				state.moves[state.moves_index++] = under2;
 				state.moves[state.moves_index++] = under3;
 			} else if (ply == 0 && Move.isQueenPromotion(move)) {
-				int under2 = Move.setPromotion(move, Piece.KNIGHT);
 				state.moves[state.moves_index++] = Move.setPromotion(move, Piece.KNIGHT);
 			}
 		}

@@ -46,7 +46,7 @@ public class MoveList {
 		it.initialise(Move.NULL_MOVE, null, pm.isKingInCheck(), false);
 		int randomMove = Move.NULL_MOVE;
 		int moveCount = 0;
-		int moves[] = new int[110];
+		int moves[] = new int[256];
 		pm.getTheBoard().createPassedPawnsBoard(); // needed because we don't update pp board when insufficient (when applying prev moves in game)
 		while (it.hasNext()) {
 			int currentMove = it.nextInt();
