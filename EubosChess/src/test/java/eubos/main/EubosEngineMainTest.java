@@ -224,12 +224,11 @@ public class EubosEngineMainTest extends AbstractEubosIntegration {
 	}
 	
 	@Test
-	@Disabled // Unsure why it is failing, reports correct move
 	public void test_KRk_mate_in_11_NEW() throws InterruptedException, IOException {
 		int mateDepth = 0;
 		setupEngine();
 		commands.add(new CommandPair(POS_FEN_PREFIX+"8/8/8/3K1k2/8/8/8/7r b - - 5 111"+CMD_TERMINATOR, null));
-		commands.add(new CommandPair(GO_DEPTH_PREFIX+"18"+CMD_TERMINATOR, BEST_PREFIX+"h1d1"+CMD_TERMINATOR));
+		commands.add(new CommandPair(GO_DEPTH_PREFIX+"20"+CMD_TERMINATOR, BEST_PREFIX+"h1d1"+CMD_TERMINATOR));
 		mateDepth = 11;
 		assertTrue(performTestExpectMate(15000, mateDepth));
 	}
@@ -409,9 +408,10 @@ public class EubosEngineMainTest extends AbstractEubosIntegration {
 		if (EubosEngineMain.ENABLE_TEST_SUITES) {
 			setupEngine();
 			commands.add(new CommandPair(POS_FEN_PREFIX+"2b5/1r6/2kBp1p1/p2pP1P1/2pP4/1pP3K1/1R3P2/8 b - - 0 1"+CMD_TERMINATOR, null));
-			commands.add(new CommandPair(GO_DEPTH_PREFIX+"25"+CMD_TERMINATOR, BEST_PREFIX+"b7b4"+CMD_TERMINATOR));
+			commands.add(new CommandPair(GO_DEPTH_PREFIX+"30"+CMD_TERMINATOR, BEST_PREFIX+"b7b4"+CMD_TERMINATOR));
 			assertTrue(performTest(185000));
 			// 21st March 2023, takes SF 25 plies to see Rb4, 3 to 4 seconds. Eubos is going over 19 minutes just to get to 19 ply - no idea, still (12th december)
+			// 31st December 2026, still doesn't work, even to depth 39 (v4.6), over 15 minutes.
 		}
 	}
 	
